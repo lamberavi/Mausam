@@ -1,0 +1,81 @@
+﻿@model HomeViewModel
+@{
+    ViewData["Title"] = "Mausam";
+    ViewBag.Query = Model.Query;
+}
+
+<section class="hero">
+    <p class="eyebrow">Eight ways to read the sky</p>
+    <h1>Weather built for health, workouts, beaches, travel, families, gardens, commutes, and events.</h1>
+    <p class="lede">Mausam pulls live conditions from Open-Meteo and turns them into advice you can actually use — AQI and pollen, scored running hours, tide windows, packing lists, frost alerts, and a 14-day outdoor comfort index.</p>
+    <form class="hero-search" asp-action="Dashboard" method="get">
+        <input type="search" name="q" placeholder="Try London, Delhi, or a coastal town" value="@Model.Query" required />
+        <button type="submit">Open live dashboard</button>
+    </form>
+    <p class="fine hero-hint">Or tap <strong>Near me</strong> in the header to use this device’s location.</p>
+    <div class="hero-stats">
+        <div><strong>24-hour timeline</strong><span>Playable chart, night shading, clothing cues, and tap any hour for UV, wind, and visibility.</span></div>
+        <div><strong>Fitness scoring</strong><span>Run, cycle, swim, and indoor ratings plus sunrise-to-sunset daylight.</span></div>
+        <div><strong>Event comfort</strong><span>14-day outdoor index, best day, and weekend venue advice.</span></div>
+    </div>
+</section>
+
+@if (Model.SearchResults.Count > 0)
+{
+    <section class="panel">
+        <h2>Search results</h2>
+        <div class="chip-row">
+            @foreach (var p in Model.SearchResults)
+            {
+                <a class="chip" asp-action="Dashboard" asp-route-lat="@p.Latitude" asp-route-lon="@p.Longitude" asp-route-name="@p.Name">@p.DisplayName</a>
+            }
+        </div>
+    </section>
+}
+
+@if (Model.SavedPlaces.Count > 0)
+{
+    <section class="panel">
+        <h2>Saved destinations</h2>
+        <div class="chip-row">
+            @foreach (var p in Model.SavedPlaces)
+            {
+                <a class="chip saved" asp-action="Dashboard" asp-route-lat="@p.Latitude" asp-route-lon="@p.Longitude" asp-route-name="@p.Name">★ @p.DisplayName</a>
+            }
+        </div>
+    </section>
+}
+
+<section class="panel">
+    <h2>Jump into a city</h2>
+    <div class="city-grid">
+        @foreach (var p in Model.Featured)
+        {
+            <a class="city-card" asp-action="Dashboard" asp-route-lat="@p.Latitude" asp-route-lon="@p.Longitude" asp-route-name="@p.Name">
+                <span>@p.Name</span>
+                <small>@p.Country</small>
+            </a>
+        }
+    </div>
+</section>
+
+<section class="panel">
+    <h2>Compare a trip</h2>
+    <p>Open two live dashboards at once — temperature, AQI, rain, packing, and outdoor comfort.</p>
+    <div class="chip-row">
+        <a class="chip" asp-action="Compare" asp-route-latA="28.6139" asp-route-lonA="77.2090" asp-route-nameA="Delhi" asp-route-latB="51.5074" asp-route-lonB="-0.1278" asp-route-nameB="London">Delhi vs London</a>
+        <a class="chip" asp-action="Compare" asp-route-latA="13.0827" asp-route-lonA="80.2707" asp-route-nameA="Chennai" asp-route-latB="-33.8688" asp-route-lonB="151.2093" asp-route-nameB="Sydney">Chennai vs Sydney</a>
+        <a class="chip" asp-action="Compare">Pick any two cities</a>
+    </div>
+</section>
+
+<section class="persona-grid">
+    <article><h3>Health</h3><p>AQI ring, pollen species bars, UV, humidity — for allergies, asthma, and skin.</p></article>
+    <article><h3>Fitness</h3><p>Scored hours, activity mix, heat alerts, sunrise and sunset on a daylight ribbon.</p></article>
+    <article><h3>Beach</h3><p>Waves, water temperature, estimated high/low tides, surf safety.</p></article>
+    <article><h3>Travel</h3><p>Saved places, packing chips, flight-weather flags.</p></article>
+    <article><h3>Families</h3><p>School-run and pickup windows, rain alerts, severe warnings.</p></article>
+    <article><h3>Garden</h3><p>Soil moisture, rain totals, frost, seasonal planting.</p></article>
+    <article><h3>Commute</h3><p>Visibility, fog/storm notes, weather-driven delay risk.</p></article>
+    <article><h3>Events</h3><p>14-day outlook, comfort rings, best day and weekend venue advice.</p></article>
+</section>

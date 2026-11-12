@@ -1,0 +1,37 @@
+@model DashboardViewModel
+
+<article class="panel compare-col">
+    <p class="eyebrow">@Model.Place.DisplayName</p>
+    <div class="temp-row compact">
+        <div class="temp" data-c="@Model.Current.TemperatureC">@Model.Current.TemperatureC.ToString("0")°</div>
+        <div>
+            <div class="icon">@Model.Current.Icon</div>
+            <h2>@Model.Current.Condition</h2>
+            <p>Feels like <span data-c="@Model.Current.FeelsLikeC">@Model.Current.FeelsLikeC.ToString("0")°</span></p>
+        </div>
+    </div>
+    <div class="metric-grid">
+        <div class="metric">
+            <span>AQI</span>
+            <strong>@Model.Air.UsAqi</strong>
+            <em>@Model.Air.UsAqiLabel</em>
+        </div>
+        <div class="metric">
+            <span>UV</span>
+            <strong>@Model.Current.UvIndex.ToString("0.0")</strong>
+        </div>
+        <div class="metric">
+            <span>Rain today</span>
+            <strong>@(Model.Days.FirstOrDefault()?.PrecipChance ?? 0)%</strong>
+        </div>
+        <div class="metric">
+            <span>Comfort</span>
+            <strong>@Model.Events.ComfortScore</strong>
+            <em>@Model.Events.ComfortIndex</em>
+        </div>
+    </div>
+    <p class="callout">@Model.Travel.PackingLine</p>
+    <p>@Model.Commute.TrafficWeatherRisk</p>
+    <p>@Model.Fitness.HeatAlert</p>
+    <p><a class="chip" asp-action="Dashboard" asp-route-lat="@Model.Place.Latitude" asp-route-lon="@Model.Place.Longitude" asp-route-name="@Model.Place.Name">Open full dashboard</a></p>
+</article>

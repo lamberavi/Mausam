@@ -1,0 +1,57 @@
+@model CompareViewModel
+@{
+    ViewBag.Query = Model.Left.Place.Name;
+}
+
+<section class="hero">
+    <p class="eyebrow">Trip planner</p>
+    <h1>Compare two cities</h1>
+    <p class="lede">See temperature, air quality, rain chance, packing notes, and outdoor comfort side by side — useful before you fly or pick a wedding weekend.</p>
+</section>
+
+<form class="panel compare-form" asp-action="Compare" method="get">
+    <label>
+        City A
+        <select name="latA" id="city-a">
+            @foreach (var p in Model.Choices)
+            {
+                var selected = Math.Abs(p.Latitude - Model.Left.Place.Latitude) < 0.2;
+                if (selected)
+                {
+                    <option value="@p.Latitude" data-lon="@p.Longitude" data-name="@p.Name" selected>@p.DisplayName</option>
+                }
+                else
+                {
+                    <option value="@p.Latitude" data-lon="@p.Longitude" data-name="@p.Name">@p.DisplayName</option>
+                }
+            }
+        </select>
+    </label>
+    <input type="hidden" name="lonA" id="lon-a" value="@Model.Left.Place.Longitude" />
+    <input type="hidden" name="nameA" id="name-a" value="@Model.Left.Place.Name" />
+    <label>
+        City B
+        <select name="latB" id="city-b">
+            @foreach (var p in Model.Choices)
+            {
+                var selected = Math.Abs(p.Latitude - Model.Right.Place.Latitude) < 0.2;
+                if (selected)
+                {
+                    <option value="@p.Latitude" data-lon="@p.Longitude" data-name="@p.Name" selected>@p.DisplayName</option>
+                }
+                else
+                {
+                    <option value="@p.Latitude" data-lon="@p.Longitude" data-name="@p.Name">@p.DisplayName</option>
+                }
+            }
+        </select>
+    </label>
+    <input type="hidden" name="lonB" id="lon-b" value="@Model.Right.Place.Longitude" />
+    <input type="hidden" name="nameB" id="name-b" value="@Model.Right.Place.Name" />
+    <button type="submit">Update comparison</button>
+</form>
+
+<div class="compare-grid">
+    @{ await Html.RenderPartialAsync("_CompareColumn", Model.Left); }
+    @{ await Html.RenderPartialAsync("_CompareColumn", Model.Right); }
+</div>

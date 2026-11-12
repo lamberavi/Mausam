@@ -1,0 +1,644 @@
+@model DashboardViewModel
+@{
+    ViewBag.Query = Model.Place.Name;
+    string AqiClass(int v) => v switch
+    {
+        <= 50 => "aqi-good",
+        <= 100 => "aqi-mod",
+        <= 150 => "aqi-usg",
+        <= 200 => "aqi-unh",
+        _ => "aqi-bad"
+    };
+    (string Label, double? Value)[] pollen =
+    [
+        ("Alder", Model.Air.AlderPollen),
+        ("Birch", Model.Air.BirchPollen),
+        ("Grass", Model.Air.GrassPollen),
+        ("Mugwort", Model.Air.MugwortPollen),
+        ("Olive", Model.Air.OlivePollen),
+        ("Ragweed", Model.Air.RagweedPollen)
+    ];
+    var pollenShown = pollen.Where(p => p.Value is > 0).ToList();
+    var hours24 = Model.NextHours.Take(24).ToList();
+    var today = Model.Days.FirstOrDefault();
+    var temps = hours24.Select(h => h.TemperatureC).ToList();
+    var minT = temps.Count == 0 ? 0 : temps.Min();
+    var maxT = temps.Count == 0 ? 1 : temps.Max();
+    var tRange = Math.Max(1, maxT - minT);
+    var sparkW = 960.0;
+    var sparkH = 132.0;
+    double SparkX(int i) => hours24.Count <= 1 ? 0 : i * (sparkW / Math.Max(1, hours24.Count - 1));
+    double SparkY(double t) => sparkH - 18 - ((t - minT) / tRange) * (sparkH - 36);
+    bool IsDaylight(HourPoint h)
+    {
+        foreach (var d in Model.Days.Take(3))
+        {
+            if (d.Sunrise != default && d.Sunset != default && h.Time >= d.Sunrise && h.Time < d.Sunset)
+                return true;
+        }
+        return h.Time.Hour is >= 6 and < 18;
+    }
+    string Wear(HourPoint h)
+    {
+        var layer = h.FeelsLikeC switch
+        {
+            >= 32 => "Light cotton, hat, water",
+            >= 26 => "Breathable clothes, sunglasses",
+            >= 18 => "Light layer optional",
+            >= 10 => "Sweater or light jacket",
+            _ => "Coat and closed shoes"
+        };
+        if (h.PrecipChance >= 40) layer += " · umbrella";
+        else if (h.WindKmh >= 30) layer += " · windbreaker";
+        else if (h.UvIndex >= 6) layer += " · SPF";
+        return layer;
+    }
+    string Outing(HourPoint h)
+    {
+        if (h.PrecipChance >= 60) return "Stay near cover";
+        if (h.FeelsLikeC >= 34) return "Short outdoor bursts";
+        if (h.UvIndex >= 8) return "Walks with shade and SPF";
+        if (h.PrecipChance < 25 && h.TemperatureC is >= 14 and <= 30) return "Excellent for being outside";
+        return "Usable with a simple plan";
+    }
+    int Comfort(HourPoint h)
+    {
+        var s = 82;
+        s -= Math.Clamp(h.PrecipChance / 2, 0, 40);
+        if (h.TemperatureC is < 12 or > 33) s -= 14;
+        if (h.WindKmh > 32) s -= 8;
+        if (h.UvIndex > 8) s -= 6;
+        return Math.Clamp(s, 8, 99);
+    }
+    var sparkPts = string.Join(" ", hours24.Select((h, i) => $"{SparkX(i).ToString("0.0")},{SparkY(h.TemperatureC).ToString("0.0")}"));
+    var areaPath = hours24.Count > 1
+        ? $"M 0,{sparkH.ToString("0")} L {string.Join(" L ", hours24.Select((h, i) => $"{SparkX(i).ToString("0.0")},{SparkY(h.TemperatureC).ToString("0.0")}"))} L {sparkW.ToString("0.0")},{sparkH.ToString("0")} Z"
+        : "";
+    var bestDay = Model.Days.OrderByDescending(d => d.ComfortScore).FirstOrDefault();
+}
+
+<div class="dash">
+    <aside class="hero-card">
+        <p class="eyebrow">@Model.Place.DisplayName · @Model.Timezone</p>
+        <div class="temp-row">
+            <div class="temp" data-c="@Model.Current.TemperatureC">@Model.Current.TemperatureC.ToString("0")°</div>
+            <div>
+                <div class="icon">@Model.Current.Icon</div>
+                <h1>@Model.Current.Condition</h1>
+                <p>Feels like <span data-c="@Model.Current.FeelsLikeC">@Model.Current.FeelsLikeC.ToString("0")°</span> · Humidity @Model.Current.Humidity% · Wind @Model.Current.WindKmh.ToString("0") km/h @Model.WindCardinal</p>
+            </div>
+        </div>
+        <div class="stat-row">
+            <div><span>UV</span><strong>@Model.Current.UvIndex.ToString("0.0")</strong></div>
+            <div><span>Visibility</span><strong>@Model.Current.VisibilityKm.ToString("0.0") km</strong></div>
+            <div><span>Pressure</span><strong>@Model.Current.PressureHpa.ToString("0") hPa</strong></div>
+            <div><span>AQI</span><strong class="@AqiClass(Model.Air.UsAqi)">@Model.Air.UsAqi</strong></div>
+        </div>
+        <div class="save-row">
+            @if (Model.IsSaved)
+            {
+                <form asp-action="RemovePlace" method="post">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="lat" value="@Model.Place.Latitude" />
+                    <input type="hidden" name="lon" value="@Model.Place.Longitude" />
+                    <input type="hidden" name="name" value="@Model.Place.Name" />
+                    <button type="submit" class="ghost">Remove saved destination</button>
+                </form>
+            }
+            else
+            {
+                <form asp-action="SavePlace" method="post">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="name" value="@Model.Place.Name" />
+                    <input type="hidden" name="displayName" value="@Model.Place.DisplayName" />
+                    <input type="hidden" name="lat" value="@Model.Place.Latitude" />
+                    <input type="hidden" name="lon" value="@Model.Place.Longitude" />
+                    <input type="hidden" name="country" value="@Model.Place.Country" />
+                    <button type="submit">Save destination</button>
+                </form>
+            }
+        </div>
+        <p class="fine compare-link">
+            <a asp-action="Compare"
+               asp-route-latA="@Model.Place.Latitude"
+               asp-route-lonA="@Model.Place.Longitude"
+               asp-route-nameA="@Model.Place.Name"
+               asp-route-latB="51.5074"
+               asp-route-lonB="-0.1278"
+               asp-route-nameB="London">Compare with another city</a>
+        </p>
+        @if (Model.SavedPlaces.Count > 0)
+        {
+            <div class="chip-row tight">
+                @foreach (var p in Model.SavedPlaces)
+                {
+                    <a class="chip saved" asp-action="Dashboard" asp-route-lat="@p.Latitude" asp-route-lon="@p.Longitude" asp-route-name="@p.Name">@p.Name</a>
+                }
+            </div>
+        }
+    </aside>
+
+    <div class="alerts">
+        @foreach (var a in Model.Alerts)
+        {
+            <div class="alert @a.Severity"><strong>@a.Title</strong><span>@a.Detail</span></div>
+        }
+        <div class="glance">
+            <div>
+                <span>Next rain peak</span>
+                <strong>@Model.HourlyOutlook.WettestLabel</strong>
+                <em>@Model.HourlyOutlook.MaxRainChance%</em>
+            </div>
+            <div>
+                <span>Outdoor comfort</span>
+                <strong>@Model.Events.ComfortScore</strong>
+                <em>@Model.Events.ComfortIndex</em>
+            </div>
+            <div>
+                <span>Run score now</span>
+                <strong>@Model.Fitness.CurrentRunScore</strong>
+                <em>@Model.Fitness.ActivityPick</em>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section class="panel hour-panel" id="hour-panel" tabindex="0">
+    <div class="panel-head">
+        <div>
+            <h2>Next 24 hours</h2>
+            <p class="section-lead">@Model.HourlyOutlook.Summary</p>
+        </div>
+        <div class="hour-kpis">
+            <div><span>Peak</span><strong data-c="@Model.HourlyOutlook.PeakC">@Model.HourlyOutlook.PeakC.ToString("0")°</strong><em>@Model.HourlyOutlook.PeakAt</em></div>
+            <div><span>Low</span><strong data-c="@Model.HourlyOutlook.LowC">@Model.HourlyOutlook.LowC.ToString("0")°</strong><em>@Model.HourlyOutlook.LowAt</em></div>
+            <div><span>Wettest</span><strong>@Model.HourlyOutlook.MaxRainChance%</strong><em>@Model.HourlyOutlook.WettestLabel</em></div>
+            <div><span>Dry window</span><strong>@Model.HourlyOutlook.DriestStretch</strong><em>@Model.HourlyOutlook.RainTotalMm.ToString("0.0") mm rain</em></div>
+        </div>
+    </div>
+
+    <div class="hour-stories">
+        <article>
+            <span>Now</span>
+            <p>@Model.HourlyOutlook.NowStory</p>
+        </article>
+        <article>
+            <span>Next 6 hours</span>
+            <p>@Model.HourlyOutlook.NextSix</p>
+        </article>
+        <article>
+            <span>Tonight</span>
+            <p>@Model.HourlyOutlook.Tonight</p>
+        </article>
+    </div>
+
+    @if (Model.HourlyOutlook.Marks.Count > 0)
+    {
+        <div class="hour-marks" id="hour-marks">
+            @foreach (var m in Model.HourlyOutlook.Marks)
+            {
+                <button type="button" class="hour-mark" data-mark-time="@m.Time" title="@m.Hint">
+                    <span>@m.Label</span>
+                    <strong>@m.Value</strong>
+                    <em>@m.Time</em>
+                </button>
+            }
+        </div>
+    }
+
+    @if (hours24.Count > 1)
+    {
+        <div class="spark-wrap">
+            <svg class="hour-spark" id="hour-spark" viewBox="0 0 @sparkW.ToString("0") @sparkH.ToString("0")" preserveAspectRatio="none" role="img" aria-label="Temperature and rain chance over the next 24 hours">
+                <defs>
+                    <linearGradient id="tempFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#2f6b52" stop-opacity="0.28" />
+                        <stop offset="100%" stop-color="#2f6b52" stop-opacity="0" />
+                    </linearGradient>
+                </defs>
+                @for (var i = 0; i < hours24.Count; i++)
+                {
+                    if (!IsDaylight(hours24[i]))
+                    {
+                        var x = SparkX(i);
+                        var w = hours24.Count <= 1 ? sparkW : sparkW / Math.Max(1, hours24.Count - 1);
+                        <rect class="night-band" x="@(x - w / 2).ToString("0.0")" y="0" width="@w.ToString("0.0")" height="@sparkH.ToString("0")" />
+                    }
+                }
+                @for (var i = 0; i < hours24.Count; i++)
+                {
+                    var h = hours24[i];
+                    var x = SparkX(i);
+                    var bh = Math.Max(3, h.PrecipChance / 100.0 * 42);
+                    var op = Math.Clamp(0.16 + h.PrecipChance / 130.0, 0.16, 0.9);
+                    <rect class="rain-col" x="@(x - 5).ToString("0.0")" y="@(sparkH - bh).ToString("0.0")" width="10" height="@bh.ToString("0.0")" rx="3" fill="rgba(196,92,38,@op.ToString("0.00"))" />
+                }
+                <path d="@areaPath" fill="url(#tempFill)"></path>
+                <polyline fill="none" stroke="#1f4a3a" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="@sparkPts" />
+                @for (var i = 0; i < hours24.Count; i++)
+                {
+                    var x = SparkX(i);
+                    var y = SparkY(hours24[i].TemperatureC);
+                    <circle class="spark-dot" data-i="@i" cx="@x.ToString("0.0")" cy="@y.ToString("0.0")" r="3.2" />
+                    <rect class="hour-hit" data-i="@i" x="@(x - (sparkW / hours24.Count / 2)).ToString("0.0")" y="0" width="@((sparkW / hours24.Count).ToString("0.0"))" height="@sparkH.ToString("0")" fill="transparent" />
+                }
+                <g class="spark-cursor" id="spark-cursor">
+                    <line x1="0" y1="0" x2="0" y2="@sparkH.ToString("0")" />
+                    <circle cx="0" cy="40" r="6" />
+                </g>
+            </svg>
+            <div class="spark-legend">
+                <span>Green line is temperature</span>
+                <span>Amber bars are rain chance</span>
+                <span>Shaded bands are night</span>
+            </div>
+            <div class="hour-tools">
+                <input type="range" id="hour-scrub" min="0" max="@(hours24.Count - 1)" value="0" aria-label="Scrub through the next 24 hours" />
+                <button type="button" class="ghost" id="hour-play" aria-pressed="false">Play timeline</button>
+            </div>
+        </div>
+    }
+
+    <div class="hour-scroll-wrap">
+        <button type="button" class="scroll-btn" data-scroll="-1" aria-label="Earlier hours">‹</button>
+        <div class="hour-strip scroll" id="hour-strip">
+            @foreach (var h in hours24)
+            {
+                var isDay = IsDaylight(h);
+                var (cond, icon) = WeatherCodes.Describe(h.WeatherCode, isDay);
+                var comfort = Comfort(h);
+                <button type="button" class="hour-card @(isDay ? "is-day" : "is-night")"
+                        data-time="@h.Time.ToString("HH:mm")"
+                        data-day="@h.Time.ToString("ddd d MMM")"
+                        data-cond="@cond"
+                        data-icon="@icon"
+                        data-c="@h.TemperatureC"
+                        data-feels="@h.FeelsLikeC"
+                        data-rain="@h.PrecipChance"
+                        data-mm="@h.PrecipMm.ToString("0.1")"
+                        data-uv="@h.UvIndex.ToString("0.0")"
+                        data-wind="@h.WindKmh.ToString("0")"
+                        data-dir="@WeatherCodes.Cardinal(h.WindDirection)"
+                        data-deg="@h.WindDirection"
+                        data-hum="@h.Humidity"
+                        data-vis="@h.VisibilityKm.ToString("0.0")"
+                        data-cloud="@h.CloudCover"
+                        data-wear="@Wear(h)"
+                        data-out="@Outing(h)"
+                        data-comfort="@comfort">
+                    <strong>@h.Time.ToString("HH:mm")</strong>
+                    <span class="hour-icon">@icon</span>
+                    <span class="hour-temp" data-c="@h.TemperatureC">@h.TemperatureC.ToString("0")°</span>
+                    <span class="rain">@h.PrecipChance%</span>
+                    <i class="rain-bar" style="--p:@h.PrecipChance"></i>
+                </button>
+            }
+        </div>
+        <button type="button" class="scroll-btn" data-scroll="1" aria-label="Later hours">›</button>
+    </div>
+
+    <div class="hour-stage" id="hour-detail" hidden>
+        <div class="hour-stage-main">
+            <p class="eyebrow" id="hd-when">—</p>
+            <h3 id="hd-sky">—</h3>
+            <p class="hour-stage-temp"><span id="hd-temp" data-c="0">—</span> <em id="hd-feels"></em></p>
+            <p id="hd-wear" class="wear-line"></p>
+            <p id="hd-out" class="out-line"></p>
+            <div class="chip-row tight" id="hd-tags"></div>
+        </div>
+        <div class="hour-stage-grid">
+            <div><span>Rain</span><strong id="hd-rain">—</strong></div>
+            <div><span>UV</span><strong id="hd-uv">—</strong></div>
+            <div><span>Wind</span><strong id="hd-wind">—</strong></div>
+            <div><span>Humidity</span><strong id="hd-hum">—</strong></div>
+            <div><span>Visibility</span><strong id="hd-vis">—</strong></div>
+            <div><span>Cloud</span><strong id="hd-cloud">—</strong></div>
+            <div><span>Comfort</span><strong id="hd-comfort">—</strong></div>
+            <div><span>Amount</span><strong id="hd-mm">—</strong></div>
+        </div>
+    </div>
+</section>
+
+<nav class="persona-nav" aria-label="Audience views">
+    <a href="#health">Health</a>
+    <a href="#fitness">Fitness</a>
+    <a href="#beach">Beach</a>
+    <a href="#travel">Travel</a>
+    <a href="#family">Families</a>
+    <a href="#garden">Garden</a>
+    <a href="#commute">Commute</a>
+    <a href="#events">Events</a>
+</nav>
+
+<section id="health" class="panel">
+    <h2>Health-conscious</h2>
+    <p class="section-lead">Air, pollen, UV, and humidity for allergies, asthma, and skin sensitivity.</p>
+    <div class="meter-row">
+        <div class="score-ring" style="--v:@Math.Clamp(100 - Model.Air.UsAqi / 3, 8, 98)">
+            <strong>@Model.Air.UsAqi</strong>
+            <span>US AQI</span>
+        </div>
+        <div class="meter-copy">
+            <p class="@AqiClass(Model.Air.UsAqi)"><strong>@Model.Air.UsAqiLabel</strong> — @Model.Health.AqiHeadline</p>
+            <p>@Model.Health.AllergyNote</p>
+        </div>
+    </div>
+    <div class="metric-grid">
+        <div class="metric @AqiClass(Model.Air.UsAqi)">
+            <span>US AQI</span>
+            <strong>@Model.Air.UsAqi</strong>
+            <em>@Model.Air.UsAqiLabel</em>
+        </div>
+        <div class="metric">
+            <span>European AQI</span>
+            <strong>@Model.Air.EuropeanAqi</strong>
+            <em>@Model.Health.AqiHeadline</em>
+        </div>
+        <div class="metric">
+            <span>Pollen</span>
+            <strong>@Model.Air.PollenLabel</strong>
+            <em>Peak index @Model.Air.CombinedPollen.ToString("0")</em>
+        </div>
+        <div class="metric">
+            <span>UV now</span>
+            <strong>@Model.Current.UvIndex.ToString("0.0")</strong>
+            <em>Daily max @(Model.Days.FirstOrDefault()?.UvMax.ToString("0.0") ?? "—")</em>
+        </div>
+        <div class="metric">
+            <span>Humidity</span>
+            <strong>@Model.Current.Humidity%</strong>
+            <em>@Model.Health.HumidityNote</em>
+        </div>
+    </div>
+    @if (pollenShown.Count > 0)
+    {
+        <h3>Pollen species</h3>
+        <div class="pollen-grid">
+            @foreach (var p in pollenShown)
+            {
+                var pct = Math.Clamp(p.Value!.Value, 0, 100);
+                <div>
+                    <span>@p.Label</span>
+                    <strong>@p.Value!.Value.ToString("0")</strong>
+                    <i class="poll-bar"><b style="width:@pct%"></b></i>
+                </div>
+            }
+        </div>
+    }
+    <ul class="tips">
+        <li>PM2.5 @Model.Air.Pm25 µg/m³ · PM10 @Model.Air.Pm10 · O₃ @Model.Air.Ozone · NO₂ @Model.Air.No2</li>
+        <li>@Model.Health.UvNote</li>
+        <li>@Model.Health.AllergyNote</li>
+        @foreach (var t in Model.Health.Tips)
+        {
+            <li>@t</li>
+        }
+    </ul>
+</section>
+
+<section id="fitness" class="panel">
+    <h2>Outdoor fitness</h2>
+    <p class="section-lead">@Model.Fitness.BestWindow</p>
+    <div class="fitness-hero">
+        <div class="score-ring leaf" style="--v:@Model.Fitness.CurrentRunScore">
+            <strong>@Model.Fitness.CurrentRunScore</strong>
+            <span>Run now</span>
+        </div>
+        <div>
+            <p class="callout">@Model.Fitness.HeatAlert</p>
+            <p>@Model.Fitness.WindNote</p>
+            <p class="activity-pick">@Model.Fitness.ActivityPick</p>
+        </div>
+    </div>
+    <div class="activity-grid">
+        @foreach (var a in Model.Fitness.Activities)
+        {
+            <article class="activity-card">
+                <header>
+                    <span>@a.Icon @a.Name</span>
+                    <strong>@a.Score</strong>
+                </header>
+                <div class="fit-bar"><i style="width:@a.Score%"></i></div>
+                <p>@a.Note</p>
+            </article>
+        }
+    </div>
+    @if (today is not null)
+    {
+        var risePct = Math.Clamp(today.Sunrise.Hour * 100.0 / 24, 8, 88);
+        var setPct = Math.Clamp(today.Sunset.Hour * 100.0 / 24, 12, 96);
+        <div class="daylight">
+            <span class="sun-mark" style="left:@risePct.ToString("0")%">☀ @today.Sunrise.ToString("HH:mm")</span>
+            <span class="sun-mark set" style="left:@setPct.ToString("0")%">☾ @today.Sunset.ToString("HH:mm")</span>
+        </div>
+    }
+    <div class="fitness-hours">
+        @foreach (var h in Model.Fitness.Hours)
+        {
+            <div class="fit-hour @(h.IsBest ? "is-best" : "")">
+                @if (h.IsBest)
+                {
+                    <em class="best-tag">Best</em>
+                }
+                <strong>@h.Label</strong>
+                <span class="hour-icon">@h.Icon</span>
+                <span data-c="@h.TemperatureC">@h.TemperatureC.ToString("0")°</span>
+                <span class="rain">rain @h.PrecipChance% · UV @h.UvIndex.ToString("0.0")</span>
+                <div class="fit-bar"><i style="width:@h.Score%"></i></div>
+                <small>Score @h.Score</small>
+            </div>
+        }
+    </div>
+</section>
+
+<section id="beach" class="panel">
+    <h2>Beach & surf</h2>
+    <p class="section-lead">@Model.Marine.SurfLabel</p>
+    <div class="metric-grid">
+        <div class="metric">
+            <span>Wave height</span>
+            <strong>@(Model.Marine.WaveHeightM is null ? "—" : $"{Model.Marine.WaveHeightM:0.0} m")</strong>
+        </div>
+        <div class="metric">
+            <span>Wave period</span>
+            <strong>@(Model.Marine.WavePeriodS is null ? "—" : $"{Model.Marine.WavePeriodS:0.0} s")</strong>
+        </div>
+        <div class="metric">
+            <span>Water temp</span>
+            @if (Model.Marine.WaterTempC is double water)
+            {
+                <strong data-c="@water">@water.ToString("0.0")°</strong>
+            }
+            else
+            {
+                <strong>—</strong>
+            }
+        </div>
+        <div class="metric">
+            <span>Wave dir</span>
+            <strong>@(Model.Marine.WaveDirectionDeg is null ? "—" : $"{Model.Marine.WaveDirectionDeg:0}°")</strong>
+        </div>
+    </div>
+    <p>@Model.Marine.BeachSafety</p>
+    <h3>Estimated tides today</h3>
+    <div class="tide-track">
+        @foreach (var t in Model.Tides)
+        {
+            <div class="tide @(t.Kind.Contains("High", StringComparison.OrdinalIgnoreCase) ? "high" : "low")">
+                <strong>@t.Time.ToString("HH:mm")</strong>
+                <span>@t.Kind</span>
+                <em>@t.HeightM.ToString("0.00") m</em>
+            </div>
+        }
+    </div>
+    <p class="fine">Tide heights are lunar approximations for planning, not for navigation.</p>
+</section>
+
+<section id="travel" class="panel">
+    <h2>Travelers</h2>
+    <p class="section-lead packing">@Model.Travel.PackingLine</p>
+    <div class="two-col">
+        <div>
+            <h3>Packing list</h3>
+            <div class="chip-row">
+                @foreach (var i in Model.Travel.PackItems)
+                {
+                    <span class="chip ghost-chip">@i</span>
+                }
+            </div>
+        </div>
+        <div>
+            <h3>Flight & transfer weather</h3>
+            <ul class="tips">
+                @foreach (var i in Model.Travel.FlightAlerts)
+                {
+                    <li>@i</li>
+                }
+            </ul>
+            @if (Model.SavedPlaces.Count > 0)
+            {
+                <h3>Jump to a saved trip</h3>
+                <div class="chip-row">
+                    @foreach (var p in Model.SavedPlaces)
+                    {
+                        <a class="chip saved" asp-action="Dashboard" asp-route-lat="@p.Latitude" asp-route-lon="@p.Longitude" asp-route-name="@p.Name">@p.DisplayName</a>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</section>
+
+<section id="family" class="panel">
+    <h2>Parents & families</h2>
+    <p class="section-lead">@Model.Family.CommuteVerdict</p>
+    <div class="family-times">
+        <article>
+            <span>School run</span>
+            <strong>07:00–09:00</strong>
+            <p>@Model.Family.SchoolNote</p>
+        </article>
+        <article>
+            <span>Pickup window</span>
+            <strong>14:00–18:00</strong>
+            <p>@Model.Family.PickupNote</p>
+        </article>
+    </div>
+    <p class="callout">@Model.Family.PickupNote</p>
+    <ul class="tips">
+        @foreach (var a in Model.Family.Alerts)
+        {
+            <li>@a</li>
+        }
+    </ul>
+</section>
+
+<section id="garden" class="panel">
+    <h2>Agriculture & gardens</h2>
+    <div class="metric-grid">
+        <div class="metric">
+            <span>Soil moisture</span>
+            <strong>@(Model.Garden.SoilMoisture is null ? "—" : Model.Garden.SoilMoisture.Value.ToString("0.00"))</strong>
+            <em>@Model.Garden.MoistureLabel</em>
+        </div>
+        <div class="metric">
+            <span>Soil temp</span>
+            @if (Model.Garden.SoilTempC is double soil)
+            {
+                <strong data-c="@soil">@soil.ToString("0.0")°</strong>
+            }
+            else
+            {
+                <strong>—</strong>
+            }
+        </div>
+    </div>
+    <p class="callout">@Model.Garden.FrostAlert</p>
+    <p>@Model.Garden.PlantingGuide</p>
+    <ul class="tips">
+        @foreach (var t in Model.Garden.Tips)
+        {
+            <li>@t</li>
+        }
+    </ul>
+</section>
+
+<section id="commute" class="panel">
+    <h2>Commuters</h2>
+    <p class="section-lead">@Model.Commute.TrafficWeatherRisk</p>
+    <p>@Model.Commute.FogStormNote</p>
+    <ul class="tips">
+        @foreach (var t in Model.Commute.Tips)
+        {
+            <li>@t</li>
+        }
+    </ul>
+    <p class="fine">Road delay is inferred from visibility, rain, wind, fog, and storms. Live traffic maps can be added with a maps API key later.</p>
+</section>
+
+<section id="events" class="panel">
+    <h2>Event planners</h2>
+    <div class="event-hero">
+        <div class="event-feature">
+            <span>Today comfort index</span>
+            <div class="score-ring" style="--v:@Model.Events.ComfortScore">
+                <strong>@Model.Events.ComfortScore</strong>
+                <span>@Model.Events.ComfortIndex</span>
+            </div>
+        </div>
+        <div class="event-feature best">
+            <span>Best outdoor day</span>
+            <h3>@Model.Events.BestDay</h3>
+            @if (bestDay is not null)
+            {
+                <p>@bestDay.Icon @bestDay.Condition · <span data-c="@bestDay.MaxC">@bestDay.MaxC.ToString("0")°</span> / <span data-c="@bestDay.MinC">@bestDay.MinC.ToString("0")°</span> · rain @bestDay.PrecipChance%</p>
+            }
+            <p class="callout">@Model.Events.VenueAdvice</p>
+            <p class="fine">@Model.Events.WeekendNote</p>
+        </div>
+    </div>
+    <div class="forecast-table events-grid">
+        @foreach (var d in Model.Days)
+        {
+            var isBest = bestDay is not null && d.Date == bestDay.Date;
+            var weekend = d.Date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            <article class="@(isBest ? "is-best" : "") @(weekend ? "is-weekend" : "")">
+                @if (isBest)
+                {
+                    <em class="best-tag">Best</em>
+                }
+                else if (weekend)
+                {
+                    <em class="week-tag">Weekend</em>
+                }
+                <h4>@d.Date.ToString("ddd d")</h4>
+                <div class="icon">@d.Icon</div>
+                <p class="day-range"><span data-c="@d.MaxC">@d.MaxC.ToString("0")°</span> / <span data-c="@d.MinC">@d.MinC.ToString("0")°</span></p>
+                <p class="rain">Rain @d.PrecipChance%</p>
+                <div class="precip-meter"><i style="width:@d.PrecipChance%"></i></div>
+                <div class="comfort-bar" title="Comfort @d.ComfortScore"><i style="width:@d.ComfortScore%"></i></div>
+                <small>Comfort @d.ComfortScore · @d.PrecipMm.ToString("0.0") mm · UV @d.UvMax.ToString("0")</small>
+            </article>
+        }
+    </div>
+</section>

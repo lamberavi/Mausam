@@ -1,0 +1,10 @@
+@model GeoPlace
+@{
+    ViewData["Title"] = "Weather unavailable";
+}
+
+<section class="panel">
+    <h2>Could not load live weather</h2>
+    <p>Mausam could not reach Open-Meteo for @Model.DisplayName. Check your internet connection and try again.</p>
+    <p><a class="chip" asp-action="Index">Back home</a></p>
+</section>
