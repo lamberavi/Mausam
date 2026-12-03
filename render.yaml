@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: mausam
+    runtime: docker
+    repo: https://github.com/lamberavi/Mausam
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
