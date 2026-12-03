@@ -82,7 +82,6 @@ public sealed class OpenMeteoGateway : IWeatherGateway
             $"https://marine-api.open-meteo.com/v1/marine?latitude={lat:F4}&longitude={lon:F4}" +
             "&current=wave_height,wave_direction,wave_period,sea_surface_temperature&timezone=auto";
 
-        var reverseUrl = $"https://geocoding-api.open-meteo.com/v1/reverse?latitude={lat:F4}&longitude={lon:F4}&language=en&format=json";
         var nameSearchUrl = string.IsNullOrWhiteSpace(fallbackName)
             ? null
             : $"https://geocoding-api.open-meteo.com/v1/search?name={Uri.EscapeDataString(fallbackName)}&count=1&language=en&format=json";
@@ -90,16 +89,15 @@ public sealed class OpenMeteoGateway : IWeatherGateway
         var forecastTask = SafeGet<ForecastResponse>(forecastUrl, ct);
         var airTask = SafeGet<AirResponse>(airUrl, ct);
         var marineTask = SafeGet<MarineResponse>(marineUrl, ct);
-        var geoTask = SafeGet<GeoSearchResponse>(reverseUrl, ct);
 
-        await Task.WhenAll(forecastTask, airTask, marineTask, geoTask);
+        await Task.WhenAll(forecastTask, airTask, marineTask);
 
         var forecast = await forecastTask;
         if (forecast?.Current is null || forecast.Daily is null || forecast.Hourly is null)
             return null;
 
-        var geo = (await geoTask)?.Results?.FirstOrDefault();
-        if (geo is null && nameSearchUrl is not null)
+        GeoHit? geo = null;
+        if (nameSearchUrl is not null)
             geo = (await SafeGet<GeoSearchResponse>(nameSearchUrl, ct))?.Results?.FirstOrDefault();
         var place = new GeoPlace(
             geo?.Name ?? fallbackName ?? "Selected location",
