@@ -1,7 +1,9 @@
+
 services:
   - type: web
     name: mausam
     runtime: docker
+    plan: free
     repo: https://github.com/lamberavi/Mausam
     branch: main
     dockerfilePath: ./Dockerfile
