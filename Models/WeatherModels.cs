@@ -199,6 +199,7 @@ public class DashboardViewModel
     public IReadOnlyList<AlertItem> Alerts { get; set; } = [];
     public IReadOnlyList<GeoPlace> SavedPlaces { get; set; } = [];
     public bool IsSaved { get; set; }
+    public List<Mausam.Services.Place> OutingPlaces { get; set; } = new();
 }
 
 public class HomeViewModel

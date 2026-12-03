@@ -96,8 +96,10 @@ public sealed class AdviceEngine : IAdviceEngine
                 dryStart = null;
             }
         }
-        if (bestStart is not null && bestEnd is not null && bestDry >= 3)
-            driest = $"Driest stretch {bestStart.Time:HH:mm}–{bestEnd.Time:HH:mm}";
+        if (bestDry >= hours.Count - 1)
+            driest = "Dry all day";
+        else if (bestStart is not null && bestEnd is not null && bestDry >= 3)
+            driest = $"Dry {bestStart.Time:HH:mm}–{bestEnd.Time.AddHours(1):HH:mm}";
 
         var summary = rainHours >= 8
             ? $"Unsettled stretch — rain stays in the picture, peaking around {wet.Time:HH:mm} ({wet.PrecipChance}%)."
@@ -127,7 +129,7 @@ public sealed class AdviceEngine : IAdviceEngine
         {
             new("peak", "Hottest", $"{peak.TemperatureC:0}°", peak.Time.ToString("HH:mm"), "Peak heat — shade and water if you stay out."),
             new("low", "Coolest", $"{low.TemperatureC:0}°", low.Time.ToString("HH:mm"), "Coolest hour in this window."),
-            new("rain", "Rain peak", $"{wet.PrecipChance}%", wet.Time.ToString("HH:mm"), wet.PrecipMm > 0 ? $"{wet.PrecipMm:0.1} mm possible this hour." : "Highest rain chance."),
+            new("rain", "Rain peak", wet.PrecipChance < 15 ? "Dry" : $"{wet.PrecipChance}%", wet.Time.ToString("HH:mm"), wet.PrecipMm > 0 ? $"{wet.PrecipMm:0.0} mm possible this hour." : "Highest rain chance."),
             new("uv", "UV peak", uvPeak.UvIndex.ToString("0.0"), uvPeak.Time.ToString("HH:mm"), uvPeak.UvIndex >= 6 ? "SPF and a hat if you are outdoors." : "UV stays gentle."),
             new("wind", "Windiest", $"{windy.WindKmh:0} km/h", windy.Time.ToString("HH:mm"), $"From the {WeatherCodes.Cardinal(windy.WindDirection)}."),
             new("out", "Best outdoor", $"{outdoor.TemperatureC:0}°", outdoor.Time.ToString("HH:mm"), Outing(outdoor))
@@ -371,7 +373,7 @@ public sealed class AdviceEngine : IAdviceEngine
         var risk = (vis, rain, m.Current.WindKmh, WeatherCodes.IsFog(m.Current.WeatherCode)) switch
         {
             (_, _, _, true) => "High delay risk — fog on roads.",
-            (< 2, _, _, _) => "High delay risk — low visibility.",
+            ( < 2, _, _, _) => "High delay risk — low visibility.",
             (_, >= 70, _, _) => "Moderate-high risk — heavy rain likely.",
             (_, _, >= 45, _) => "Moderate risk — strong crosswinds.",
             _ => "Typical traffic weather — no extra weather delay expected."

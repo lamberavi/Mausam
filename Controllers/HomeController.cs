@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Mausam.Models;
 using Mausam.Services;
 
@@ -19,11 +20,19 @@ public class HomeController : Controller
 
     private readonly IWeatherGateway _weather;
     private readonly ISavedPlacesStore _saved;
+    private readonly PlacesService _places;
+    private readonly IMemoryCache _cache;
 
-    public HomeController(IWeatherGateway weather, ISavedPlacesStore saved)
+    public HomeController(
+        IWeatherGateway weather,
+        ISavedPlacesStore saved,
+        PlacesService places,
+        IMemoryCache cache)
     {
         _weather = weather;
         _saved = saved;
+        _places = places;
+        _cache = cache;
     }
 
     public async Task<IActionResult> Index(string? q, CancellationToken ct)
@@ -67,6 +76,29 @@ public class HomeController : Controller
         };
         model.SavedPlaces = _saved.List(HttpContext);
         model.IsSaved = _saved.Contains(HttpContext, model.Place.Latitude, model.Place.Longitude);
+
+        // NEW: suggest places to visit whenever a best outdoor day exists
+        model.OutingPlaces = new();
+        if (model.Days.Any())
+        {
+            var plat = model.Place.Latitude;
+            var plon = model.Place.Longitude;
+            var key = $"places:{Math.Round(plat, 2)}:{Math.Round(plon, 2)}";
+            try
+            {
+                model.OutingPlaces = await _cache.GetOrCreateAsync(key, async e =>
+                {
+                    e.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(12);
+                    return await _places.GetNearbyAsync(plat, plon);
+                }) ?? new();
+            }
+            catch
+            {
+                // Places are a bonus; never break the dashboard if the lookup fails.
+                model.OutingPlaces = new();
+            }
+        }
+
         ViewData["Title"] = model.Place.Name;
         return View(model);
     }

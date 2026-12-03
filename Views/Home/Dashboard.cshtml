@@ -21,14 +21,6 @@
     var pollenShown = pollen.Where(p => p.Value is > 0).ToList();
     var hours24 = Model.NextHours.Take(24).ToList();
     var today = Model.Days.FirstOrDefault();
-    var temps = hours24.Select(h => h.TemperatureC).ToList();
-    var minT = temps.Count == 0 ? 0 : temps.Min();
-    var maxT = temps.Count == 0 ? 1 : temps.Max();
-    var tRange = Math.Max(1, maxT - minT);
-    var sparkW = 960.0;
-    var sparkH = 132.0;
-    double SparkX(int i) => hours24.Count <= 1 ? 0 : i * (sparkW / Math.Max(1, hours24.Count - 1));
-    double SparkY(double t) => sparkH - 18 - ((t - minT) / tRange) * (sparkH - 36);
     bool IsDaylight(HourPoint h)
     {
         foreach (var d in Model.Days.Take(3))
@@ -70,10 +62,6 @@
         if (h.UvIndex > 8) s -= 6;
         return Math.Clamp(s, 8, 99);
     }
-    var sparkPts = string.Join(" ", hours24.Select((h, i) => $"{SparkX(i).ToString("0.0")},{SparkY(h.TemperatureC).ToString("0.0")}"));
-    var areaPath = hours24.Count > 1
-        ? $"M 0,{sparkH.ToString("0")} L {string.Join(" L ", hours24.Select((h, i) => $"{SparkX(i).ToString("0.0")},{SparkY(h.TemperatureC).ToString("0.0")}"))} L {sparkW.ToString("0.0")},{sparkH.ToString("0")} Z"
-        : "";
     var bestDay = Model.Days.OrderByDescending(d => d.ComfortScore).FirstOrDefault();
 }
 
@@ -172,7 +160,7 @@
         <div class="hour-kpis">
             <div><span>Peak</span><strong data-c="@Model.HourlyOutlook.PeakC">@Model.HourlyOutlook.PeakC.ToString("0")°</strong><em>@Model.HourlyOutlook.PeakAt</em></div>
             <div><span>Low</span><strong data-c="@Model.HourlyOutlook.LowC">@Model.HourlyOutlook.LowC.ToString("0")°</strong><em>@Model.HourlyOutlook.LowAt</em></div>
-            <div><span>Wettest</span><strong>@Model.HourlyOutlook.MaxRainChance%</strong><em>@Model.HourlyOutlook.WettestLabel</em></div>
+            <div><span>Rain</span><strong>@(Model.HourlyOutlook.MaxRainChance < 15 ? "Dry" : Model.HourlyOutlook.MaxRainChance + "%")</strong><em>@(Model.HourlyOutlook.MaxRainChance < 15 ? "no rain expected" : "peak " + Model.HourlyOutlook.WettestLabel)</em></div>
             <div><span>Dry window</span><strong>@Model.HourlyOutlook.DriestStretch</strong><em>@Model.HourlyOutlook.RainTotalMm.ToString("0.0") mm rain</em></div>
         </div>
     </div>
@@ -208,49 +196,28 @@
 
     @if (hours24.Count > 1)
     {
-        <div class="spark-wrap">
-            <svg class="hour-spark" id="hour-spark" viewBox="0 0 @sparkW.ToString("0") @sparkH.ToString("0")" preserveAspectRatio="none" role="img" aria-label="Temperature and rain chance over the next 24 hours">
-                <defs>
-                    <linearGradient id="tempFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#2f6b52" stop-opacity="0.28" />
-                        <stop offset="100%" stop-color="#2f6b52" stop-opacity="0" />
-                    </linearGradient>
-                </defs>
-                @for (var i = 0; i < hours24.Count; i++)
-                {
-                    if (!IsDaylight(hours24[i]))
-                    {
-                        var x = SparkX(i);
-                        var w = hours24.Count <= 1 ? sparkW : sparkW / Math.Max(1, hours24.Count - 1);
-                        <rect class="night-band" x="@(x - w / 2).ToString("0.0")" y="0" width="@w.ToString("0.0")" height="@sparkH.ToString("0")" />
-                    }
-                }
-                @for (var i = 0; i < hours24.Count; i++)
-                {
-                    var h = hours24[i];
-                    var x = SparkX(i);
-                    var bh = Math.Max(3, h.PrecipChance / 100.0 * 42);
-                    var op = Math.Clamp(0.16 + h.PrecipChance / 130.0, 0.16, 0.9);
-                    <rect class="rain-col" x="@(x - 5).ToString("0.0")" y="@(sparkH - bh).ToString("0.0")" width="10" height="@bh.ToString("0.0")" rx="3" fill="rgba(196,92,38,@op.ToString("0.00"))" />
-                }
-                <path d="@areaPath" fill="url(#tempFill)"></path>
-                <polyline fill="none" stroke="#1f4a3a" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="@sparkPts" />
-                @for (var i = 0; i < hours24.Count; i++)
-                {
-                    var x = SparkX(i);
-                    var y = SparkY(hours24[i].TemperatureC);
-                    <circle class="spark-dot" data-i="@i" cx="@x.ToString("0.0")" cy="@y.ToString("0.0")" r="3.2" />
-                    <rect class="hour-hit" data-i="@i" x="@(x - (sparkW / hours24.Count / 2)).ToString("0.0")" y="0" width="@((sparkW / hours24.Count).ToString("0.0"))" height="@sparkH.ToString("0")" fill="transparent" />
-                }
-                <g class="spark-cursor" id="spark-cursor">
-                    <line x1="0" y1="0" x2="0" y2="@sparkH.ToString("0")" />
-                    <circle cx="0" cy="40" r="6" />
-                </g>
-            </svg>
+        <div class="chart-card">
+            <div class="chart-bar">
+                <div class="seg" id="metric-tabs" role="tablist" aria-label="Chart metric">
+                    <button type="button" class="is-on" data-metric="temp">Temp</button>
+                    <button type="button" data-metric="feels">Feels</button>
+                    <button type="button" data-metric="rain">Rain</button>
+                    <button type="button" data-metric="wind">Wind</button>
+                    <button type="button" data-metric="uv">UV</button>
+                    <button type="button" data-metric="hum">Humidity</button>
+                </div>
+                <div class="seg" id="plan-tabs" role="tablist" aria-label="Plan a window for">
+                    <button type="button" class="is-on" data-plan="run">Run</button>
+                    <button type="button" data-plan="walk">Walk</button>
+                    <button type="button" data-plan="event">Event</button>
+                </div>
+            </div>
+            <p class="plan-note" id="plan-note"></p>
+            <div id="hour-chart" class="hour-chart" role="img" aria-label="Interactive chart of the next 24 hours"></div>
             <div class="spark-legend">
-                <span>Green line is temperature</span>
-                <span>Amber bars are rain chance</span>
-                <span>Shaded bands are night</span>
+                <span>Line: selected metric</span>
+                <span>Amber bars: rain chance</span>
+                <span>Shaded: night · dashed box: best window</span>
             </div>
             <div class="hour-tools">
                 <input type="range" id="hour-scrub" min="0" max="@(hours24.Count - 1)" value="0" aria-label="Scrub through the next 24 hours" />
@@ -259,7 +226,7 @@
         </div>
     }
 
-    <div class="hour-scroll-wrap">
+        <div class="hour-scroll-wrap" style="display:none" aria-hidden="true">
         <button type="button" class="scroll-btn" data-scroll="-1" aria-label="Earlier hours">‹</button>
         <div class="hour-strip scroll" id="hour-strip">
             @foreach (var h in hours24)
@@ -617,6 +584,29 @@
             <p class="fine">@Model.Events.WeekendNote</p>
         </div>
     </div>
+
+    @* ===== NEW: places to visit on the best day ===== *@
+    @if (bestDay is not null && Model.OutingPlaces.Count > 0)
+    {
+        <div class="outing-card">
+            <p class="eyebrow">Places to visit on @bestDay.Date.ToString("ddd d MMM")</p>
+            <h3>Great weather for an outing</h3>
+            <ul class="outing-list">
+                @foreach (var p in Model.OutingPlaces)
+                {
+                    var mapUrl = "https://www.google.com/maps/search/?api=1&query="
+                        + p.Lat.ToString(System.Globalization.CultureInfo.InvariantCulture) + ","
+                        + p.Lon.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    <li>
+                        <strong>@p.Name</strong>
+                        <span class="tag">@p.Type</span>
+                        <a href="@mapUrl" target="_blank" rel="noopener">Open in Maps</a>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+
     <div class="forecast-table events-grid">
         @foreach (var d in Model.Days)
         {

@@ -8,6 +8,13 @@ builder.Services.AddHttpClient<IWeatherGateway, OpenMeteoGateway>(client =>
     client.Timeout = TimeSpan.FromSeconds(20);
     client.DefaultRequestHeaders.UserAgent.ParseAdd("MausamWeather/1.0");
 });
+
+// NEW: nearby outing places (OpenStreetMap Overpass)
+builder.Services.AddHttpClient<PlacesService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(25);
+});
+
 builder.Services.AddSingleton<IAdviceEngine, AdviceEngine>();
 builder.Services.AddSingleton<ITideEstimator, LunarTideEstimator>();
 builder.Services.AddSingleton<ISavedPlacesStore, CookieSavedPlacesStore>();
