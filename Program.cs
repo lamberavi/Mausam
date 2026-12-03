@@ -7,8 +7,9 @@ builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 builder.Services.AddControllersWithViews();
 builder.Services.AddHttpClient<IWeatherGateway, OpenMeteoGateway>(client =>
 {
-    client.Timeout = TimeSpan.FromSeconds(20);
+    client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.UserAgent.ParseAdd("MausamWeather/1.0");
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 });
 
 // NEW: nearby outing places (OpenStreetMap Overpass)

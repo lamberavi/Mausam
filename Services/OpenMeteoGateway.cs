@@ -16,13 +16,20 @@ public sealed class OpenMeteoGateway : IWeatherGateway
     private readonly IAdviceEngine _advice;
     private readonly ITideEstimator _tides;
     private readonly IMemoryCache _cache;
+    private readonly ILogger<OpenMeteoGateway> _logger;
 
-    public OpenMeteoGateway(HttpClient http, IAdviceEngine advice, ITideEstimator tides, IMemoryCache cache)
+    public OpenMeteoGateway(
+        HttpClient http,
+        IAdviceEngine advice,
+        ITideEstimator tides,
+        IMemoryCache cache,
+        ILogger<OpenMeteoGateway> logger)
     {
         _http = http;
         _advice = advice;
         _tides = tides;
         _cache = cache;
+        _logger = logger;
     }
 
     public async Task<IReadOnlyList<GeoPlace>> SearchAsync(string query, CancellationToken ct = default)
@@ -155,11 +162,22 @@ public sealed class OpenMeteoGateway : IWeatherGateway
         try
         {
             using var response = await _http.GetAsync(url, ct);
-            if (!response.IsSuccessStatusCode) return default;
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Open-Meteo returned HTTP {StatusCode} for {Url}", response.StatusCode, url);
+                return default;
+            }
+
             return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
         }
-        catch
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            _logger.LogWarning("Open-Meteo request was cancelled for {Url}", url);
+            return default;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Open-Meteo request failed for {Url}", url);
             return default;
         }
     }
