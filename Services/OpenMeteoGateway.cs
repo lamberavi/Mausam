@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Mausam.Models;
 
@@ -82,10 +83,6 @@ public sealed class OpenMeteoGateway : IWeatherGateway
             $"https://marine-api.open-meteo.com/v1/marine?latitude={lat:F4}&longitude={lon:F4}" +
             "&current=wave_height,wave_direction,wave_period,sea_surface_temperature&timezone=auto";
 
-        var nameSearchUrl = string.IsNullOrWhiteSpace(fallbackName)
-            ? null
-            : $"https://geocoding-api.open-meteo.com/v1/search?name={Uri.EscapeDataString(fallbackName)}&count=1&language=en&format=json";
-
         var forecastTask = SafeGet<ForecastResponse>(forecastUrl, ct);
         var airTask = SafeGet<AirResponse>(airUrl, ct);
         var marineTask = SafeGet<MarineResponse>(marineUrl, ct);
@@ -96,9 +93,9 @@ public sealed class OpenMeteoGateway : IWeatherGateway
         if (forecast?.Current is null || forecast.Daily is null || forecast.Hourly is null)
             return null;
 
+        // The dashboard already has the selected coordinates and display name. Do not
+        // make a fourth, sequential geocoding request just to render the same place.
         GeoHit? geo = null;
-        if (nameSearchUrl is not null)
-            geo = (await SafeGet<GeoSearchResponse>(nameSearchUrl, ct))?.Results?.FirstOrDefault();
         var place = new GeoPlace(
             geo?.Name ?? fallbackName ?? "Selected location",
             FormatDisplay(geo?.Name ?? fallbackName ?? "Selected location", geo?.Admin1, geo?.Country),
@@ -157,27 +154,46 @@ public sealed class OpenMeteoGateway : IWeatherGateway
 
     private async Task<T?> SafeGet<T>(string url, CancellationToken ct)
     {
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             using var response = await _http.GetAsync(url, ct);
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogWarning("Open-Meteo returned HTTP {StatusCode} for {Url}", response.StatusCode, url);
+                _logger.LogWarning(
+                    "Open-Meteo returned HTTP {StatusCode} after {ElapsedMs} ms for {Endpoint}",
+                    response.StatusCode, stopwatch.ElapsedMilliseconds, GetEndpoint(url));
                 return default;
             }
 
-            return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
+            var result = await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
+            _logger.LogInformation(
+                "Open-Meteo request completed in {ElapsedMs} ms for {Endpoint}",
+                stopwatch.ElapsedMilliseconds, GetEndpoint(url));
+            return result;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            _logger.LogWarning("Open-Meteo request was cancelled for {Url}", url);
+            _logger.LogWarning(
+                "Open-Meteo request was cancelled after {ElapsedMs} ms for {Endpoint}",
+                stopwatch.ElapsedMilliseconds, GetEndpoint(url));
             return default;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Open-Meteo request failed for {Url}", url);
+            _logger.LogWarning(
+                ex,
+                "Open-Meteo request failed after {ElapsedMs} ms for {Endpoint}",
+                stopwatch.ElapsedMilliseconds, GetEndpoint(url));
             return default;
         }
+    }
+
+    private static string GetEndpoint(string url)
+    {
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            ? uri.Host + uri.AbsolutePath
+            : "unknown";
     }
 
     private static CurrentWeather MapCurrent(ForecastCurrent c)
