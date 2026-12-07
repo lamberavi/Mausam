@@ -155,38 +155,54 @@ public sealed class OpenMeteoGateway : IWeatherGateway
     private async Task<T?> SafeGet<T>(string url, CancellationToken ct)
     {
         var stopwatch = Stopwatch.StartNew();
-        try
+        for (var attempt = 1; attempt <= 2; attempt++)
         {
-            using var response = await _http.GetAsync(url, ct);
-            if (!response.IsSuccessStatusCode)
+            try
+            {
+                using var response = await _http.GetAsync(url, ct);
+                if (!response.IsSuccessStatusCode)
+                {
+                    if ((int)response.StatusCode == 429 && attempt < 2)
+                    {
+                        var retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(2);
+                        var delay = TimeSpan.FromSeconds(Math.Clamp(retryAfter.TotalSeconds, 1, 5));
+                        _logger.LogWarning(
+                            "Open-Meteo rate-limited {Endpoint}; retrying in {DelayMs} ms",
+                            GetEndpoint(url), delay.TotalMilliseconds);
+                        await Task.Delay(delay, ct);
+                        continue;
+                    }
+
+                    _logger.LogWarning(
+                        "Open-Meteo returned HTTP {StatusCode} after {ElapsedMs} ms for {Endpoint}",
+                        response.StatusCode, stopwatch.ElapsedMilliseconds, GetEndpoint(url));
+                    return default;
+                }
+
+                var result = await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
+                _logger.LogInformation(
+                    "Open-Meteo request completed in {ElapsedMs} ms for {Endpoint}",
+                    stopwatch.ElapsedMilliseconds, GetEndpoint(url));
+                return result;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 _logger.LogWarning(
-                    "Open-Meteo returned HTTP {StatusCode} after {ElapsedMs} ms for {Endpoint}",
-                    response.StatusCode, stopwatch.ElapsedMilliseconds, GetEndpoint(url));
+                    "Open-Meteo request was cancelled after {ElapsedMs} ms for {Endpoint}",
+                    stopwatch.ElapsedMilliseconds, GetEndpoint(url));
                 return default;
             }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Open-Meteo request failed after {ElapsedMs} ms for {Endpoint}",
+                    stopwatch.ElapsedMilliseconds, GetEndpoint(url));
+                return default;
+            }
+        }
 
-            var result = await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
-            _logger.LogInformation(
-                "Open-Meteo request completed in {ElapsedMs} ms for {Endpoint}",
-                stopwatch.ElapsedMilliseconds, GetEndpoint(url));
-            return result;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            _logger.LogWarning(
-                "Open-Meteo request was cancelled after {ElapsedMs} ms for {Endpoint}",
-                stopwatch.ElapsedMilliseconds, GetEndpoint(url));
-            return default;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Open-Meteo request failed after {ElapsedMs} ms for {Endpoint}",
-                stopwatch.ElapsedMilliseconds, GetEndpoint(url));
-            return default;
-        }
+        return default;
     }
 
     private static string GetEndpoint(string url)
